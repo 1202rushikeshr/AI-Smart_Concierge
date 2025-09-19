@@ -1,0 +1,69 @@
+import os
+from typing import Dict, Any, Optional
+from datetime import datetime
+from pinecone import Pinecone
+from .bedrock_client import embed_text
+
+INDEX_NAME = os.getenv("PINECONE_INDEX", "hotel-offers")
+ENABLE_PINECONE = os.getenv("ENABLE_PINECONE", "false").lower() in ("1","true","yes")
+PINECONE_API_KEY = os.getenv("PINECONE_API_KEY")
+
+OFFERS = [
+    {"id":"offer_turndown","title":"Turndown service","subtitle":"Prepare beds & set room for night","code":"TDOWN","persona":"family"},
+    {"id":"offer_spa20","title":"Spa discount","subtitle":"20% off massage today","code":"SPA20","persona":"couple"},
+    {"id":"offer_breakfast","title":"Express breakfast","subtitle":"Quick breakfast before meetings","code":"XBRKFST","persona":"business"},
+]
+
+def _pc():
+    return Pinecone(api_key=PINECONE_API_KEY)
+
+def _ensure_index(pc, dimension=1024, metric="cosine"):
+    try:
+        idxs = [x.name for x in pc.list_indexes()]
+        if INDEX_NAME not in idxs:
+            pc.create_index(name=INDEX_NAME, dimension=dimension, metric=metric)
+    except Exception:
+        pass
+
+def seed_offers():
+    if not ENABLE_PINECONE or not PINECONE_API_KEY:
+        return False
+    pc = _pc()
+    _ensure_index(pc)
+    index = pc.Index(INDEX_NAME)
+    vectors = []
+    for o in OFFERS:
+        text = f"{o['title']} {o['subtitle']} persona:{o['persona']}"
+        vec = embed_text(text)
+        if not vec: 
+            continue
+        vectors.append({"id": o["id"], "values": vec, "metadata": o})
+    if vectors:
+        index.upsert(vectors=vectors)
+        return True
+    return False
+
+def recommend(context: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    persona = context.get("persona","family")
+    hour = datetime.utcnow().hour
+    if ENABLE_PINECONE and PINECONE_API_KEY:
+        try:
+            pc = _pc()
+            _ensure_index(pc)
+            index = pc.Index(INDEX_NAME)
+            q_text = f"best hotel offer for persona {persona} at hour {hour}"
+            q_vec = embed_text(q_text)
+            if q_vec:
+                res = index.query(vector=q_vec, top_k=1, include_metadata=True)
+                if res and res.matches:
+                    meta = res.matches[0].metadata
+                    return {"type":"offer","title": meta["title"], "subtitle": meta["subtitle"], "cta":"Add", "code": meta["code"]}
+        except Exception:
+            pass
+    if persona == "family" and 17 <= hour <= 21:
+        return {"type":"service","title":"Turndown service","subtitle":"Prepare beds and set room for the night","cta":"Add turndown","code":"TDOWN"}
+    if persona == "business" and 7 <= hour <= 9:
+        return {"type":"fnb","title":"Express breakfast","subtitle":"Quick breakfast to your room before meetings","cta":"Order breakfast","code":"XBRKFST"}
+    if 10 <= hour <= 18:
+        return {"type":"spa","title":"Spa discount","subtitle":"20% off massage today","cta":"Book spa","code":"SPA20"}
+    return None

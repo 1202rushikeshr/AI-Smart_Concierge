@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>Smart Concierge – Guest Portal</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet"/>
+  <style>
+    :root { --bg:#0b1220; --panel:#0e1525; --muted:#94a3b8; --text:#e5e7eb; --accent:#5b6cff; --line:#1f2a44; }
+    *{ box-sizing:border-box; }
+    html,body{ margin:0; background:var(--bg); color:var(--text); font: 14px/1.4 Inter, system-ui, -apple-system, Segoe UI, Roboto, "Helvetica Neue", Arial, "Noto Sans"; }
+    .wrap{ max-width:980px; margin:28px auto; padding:0 16px; }
+    h1{ margin:0 0 6px 0; font-weight:700; letter-spacing:.2px; }
+    .muted{ color:var(--muted); }
+    .row{ display:grid; grid-template-columns: 1fr 1fr; gap:10px; }
+    .card{ background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:16px; margin:14px 0; }
+    .label{ font-size:12px; color:var(--muted); margin-bottom:6px; }
+    .input, select, textarea{ width:100%; background:#0b1428; color:var(--text); border:1px solid var(--line); border-radius:10px; padding:10px 12px; outline:none; }
+    textarea{ min-height:80px; resize:vertical; }
+    .btn{ background:var(--accent); color:#fff; border:none; border-radius:10px; padding:9px 14px; cursor:pointer; font-weight:600; }
+    .btn:disabled{ opacity:.6; cursor:not-allowed; }
+    .pill{ display:inline-block; padding:4px 8px; border-radius:999px; background:#12203a; border:1px solid var(--line); margin-right:6px; font-size:12px; }
+    .log{ background:#0a1020; border:1px solid var(--line); border-radius:12px; padding:10px; height:160px; overflow:auto; white-space:pre-wrap; font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; }
+    .offer-card{ padding:12px; border:1px solid var(--line); border-radius:12px; background:#0e1525; }
+    .offer-title{ font-weight:700; margin-bottom:4px; }
+    .offer-sub{ color:var(--muted); margin-bottom:8px; }
+    .flex{ display:flex; gap:.75rem; align-items:center; flex-wrap: wrap; }
+    code{ background:#0b1428; border:1px solid var(--line); padding:2px 6px; border-radius:6px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Smart Concierge – Guest Portal</h1>
+    <div class="muted">Submit a request below. You’ll see status updates live. After completion, a feedback card will appear here.</div>
+
+    <div id="flags" class="muted" style="margin:10px 0;"></div>
+
+    <!-- New Request -->
+    <div class="card">
+      <h3>New Request</h3>
+      <form method="post" action="/api/requests">
+        <div class="row">
+          <div>
+            <div class="label">Stay ID</div>
+            <input class="input" name="stay_id" placeholder="e.g., S123" required>
+          </div>
+          <div>
+            <div class="label">Name</div>
+            <input class="input" name="name" placeholder="Your name">
+          </div>
+        </div>
+
+        <div class="row">
+          <div>
+            <div class="label">Language</div>
+            <select name="language" class="input">
+              <option value="en" selected>English (en)</option>
+              <option value="es">Español (es)</option>
+              <option value="hi">हिंदी (hi)</option>
+            </select>
+          </div>
+          <div>
+            <div class="label">Persona</div>
+            <select name="persona" class="input">
+              <option value="family" selected>Family</option>
+              <option value="couple">Couple</option>
+              <option value="business">Business</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <div class="label">What do you need?</div>
+          <textarea class="input" name="text" placeholder="e.g., Two extra pillows, please" required></textarea>
+        </div>
+
+        <div style="margin-top:10px;">
+          <button class="btn" type="submit">Send Request</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Set a Reminder -->
+    <div class="card">
+      <h3>Set a Reminder</h3>
+      <form method="post" action="/api/reminders">
+        <div class="row">
+          <div>
+            <div class="label">Stay ID</div>
+            <input class="input" name="stay_id" value="S123">
+          </div>
+          <div>
+            <div class="label">Minutes from now</div>
+            <input class="input" type="number" name="minutes_from_now" min="1" value="1" required>
+          </div>
+        </div>
+        <div>
+          <div class="label">Reminder Text</div>
+          <input class="input" name="text" placeholder="Dinner at 7pm">
+        </div>
+        <div style="margin-top:10px;">
+          <button class="btn" type="submit">Add Reminder</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Suggested Offers -->
+    <h3>Suggested Offers</h3>
+    <div id="offerContainer" class="card" style="padding:12px;">
+      <div class="muted">No suggestions yet — submit a request above.</div>
+    </div>
+
+    <!-- Feedback (appears after completion) -->
+    <div id="feedbackContainer"></div>
+
+    <!-- Live Updates -->
+    <h3>Live Updates</h3>
+    <div class="log" id="log"></div>
+  </div>
+
+  <script>
+    // helpers
+    function esc(s){ return (s||"").toString().replace(/[&<>"']/g,m=>({ "&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[m])); }
+    function stamp(){ const d=new Date(); return d.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', second:'2-digit'}); }
+    function log(line, obj){
+      const el = document.getElementById('log');
+      el.textContent += `[${stamp()}] ${line}` + (obj?` → ${JSON.stringify(obj)}`:"") + "\n";
+      el.scrollTop = el.scrollHeight;
+    }
+
+    async function loadFlags(){
+      try{
+        const r = await fetch('/debug/features', {cache:'no-store'});
+        const f = await r.json();
+        const pill = (name,on) => `<span class="pill">${name}: ${on?'ON':'OFF'}</span>`;
+        document.getElementById('flags').innerHTML =
+          pill('Translate', !!(f.translate&&f.translate.enabled)) +
+          pill('Bedrock',   !!(f.bedrock&&f.bedrock.enabled)) +
+          pill('Kafka',     !!(f.kafka&&f.kafka.enabled))+
+		  pill('Pinecone',     !!(f.pinecone&&f.pinecone.enabled));
+      }catch(e){}
+    }
+
+    // Offer card render
+    function renderOfferCard(offer, localizedMsg){
+      const el = document.getElementById('offerContainer');
+      if(!offer){
+        el.innerHTML = `<div class="muted">No suggestions yet — submit a request above.</div>`;
+        return;
+      }
+      el.innerHTML = `
+        <div class="offer-card">
+          <div class="offer-title">${esc(offer.title || 'Special offer')}</div>
+          ${offer.subtitle ? `<div class="offer-sub">${esc(offer.subtitle)}</div>` : ''}
+          <div class="flex">
+            <button class="btn" onclick="redeemOffer('${esc(offer.code||'')}')">${esc(offer.cta || 'Add')}</button>
+            ${offer.code ? `<span class="muted">Code:&nbsp;<code>${esc(offer.code)}</code></span>` : ''}
+          </div>
+          ${localizedMsg ? `<div class="muted" style="margin-top:.5rem">${esc(localizedMsg)}</div>` : ''}
+        </div>`;
+    }
+
+    function redeemOffer(code){
+      if(code){
+        navigator.clipboard?.writeText(code).catch(()=>{});
+        alert(`Applied code: ${code} (copied to clipboard)`);
+      }else{
+        alert('Offer added');
+      }
+      log('offer.redeemed', {code});
+    }
+
+    function renderFeedbackPrompt(reqId, message){
+      const el = document.getElementById('feedbackContainer');
+      el.innerHTML = `
+        <div class="card">
+          <div style="font-weight:700; margin-bottom:6px;">${esc(message || 'How was the service?')}</div>
+          <form method="post" action="/api/feedback" class="flex" style="gap:10px; align-items:flex-end;">
+            <input type="hidden" name="request_id" value="${esc(reqId)}"/>
+            <div>
+              <div class="label">Rating</div>
+              <select name="rating" class="input">
+                <option value="5">5 – Great</option>
+                <option value="4">4 – Good</option>
+                <option value="3">3 – Okay</option>
+                <option value="2">2 – Poor</option>
+                <option value="1">1 – Bad</option>
+              </select>
+            </div>
+            <div style="flex:1; min-width:240px;">
+              <div class="label">Comment (optional)</div>
+              <input name="comment" class="input" placeholder="Anything to share?"/>
+            </div>
+            <div><button class="btn" type="submit">Send</button></div>
+          </form>
+        </div>`;
+    }
+
+    // --- SSE wiring ---
+    const es = new EventSource('/events');
+    es.onmessage = (e) => {
+      try{
+        const ev = JSON.parse(e.data || '{}');
+        const type = ev.type || '';
+        log(type, ev.payload || {});
+        if(type === 'offer.suggested'){
+          const {offer, localized} = ev.payload || {};
+          renderOfferCard(offer, localized);
+        }
+        if(type === 'feedback.prompt'){
+          const {requestId, message} = ev.payload || {};
+          renderFeedbackPrompt(requestId, message);
+        }
+      }catch(err){ console.error(err); }
+    };
+
+    // --- Catch-up after redirect: /guest?created=<rid> ---
+    async function fetchInitialOfferIfAny(){
+      const rid = new URLSearchParams(location.search).get('created');
+      if(!rid) return;
+      try{
+        const res = await fetch('/api/offers?requestId=' + encodeURIComponent(rid), {cache:'no-store'});
+        const data = await res.json();
+        if(data && data.offer){
+          renderOfferCard(data.offer, data.localized);
+          // optional: clean the URL so refresh doesn’t refetch
+          history.replaceState({}, "", location.pathname);
+        }
+      }catch(e){ console.warn('offer fetch failed', e); }
+    }
+
+    document.addEventListener('DOMContentLoaded', loadFlags);
+    document.addEventListener('DOMContentLoaded', fetchInitialOfferIfAny);
+  </script>
+</body>
+</html>

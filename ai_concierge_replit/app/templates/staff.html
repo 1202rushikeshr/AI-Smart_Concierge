@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Smart Concierge – Staff Dashboard</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <!-- Uses the demo’s stylesheet -->
+  <link rel="stylesheet" href="/static/style.css" />
+  <style>
+    /* tiny helpers (works with existing dark theme) */
+    .wrap { max-width: 920px; margin: 24px auto; padding: 0 16px; }
+    .section { margin: 24px 0; }
+    .title { font-size: 28px; font-weight: 700; margin-bottom: 12px; }
+    .subtitle { font-size: 18px; font-weight: 600; margin: 18px 0 8px; }
+    .card { background: #111827; border-radius: 12px; padding: 16px; margin: 12px 0; box-shadow: 0 2px 16px rgba(0,0,0,.2); }
+    .muted { opacity: .85; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; }
+    .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+    .btn { padding: 8px 14px; border-radius: 10px; border: 0; background: #4f46e5; color: #fff; cursor: pointer; }
+    .btn.secondary { background: #374151; }
+    .btn:disabled { opacity: .6; cursor: not-allowed; }
+    .pill { display:inline-block; padding:2px 8px; border-radius:999px; background:#1f2937; font-size:12px; }
+    .list { max-height: 280px; overflow: auto; padding-right: 6px; }
+    .small { font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="section">
+      <div class="title">Smart Concierge – Staff Dashboard</div>
+    </div>
+
+    <div class="section">
+      <div class="subtitle">Incoming Requests</div>
+      <div id="incoming"></div>
+    </div>
+
+    <div class="section">
+      <div class="subtitle">Staff Roster</div>
+      <div id="roster"></div>
+    </div>
+
+    <div class="section">
+      <div class="subtitle">Live Updates</div>
+      <div id="log" class="card list mono small"></div>
+    </div>
+  </div>
+
+  <script>
+    const incomingEl = document.getElementById('incoming');
+    const rosterEl   = document.getElementById('roster');
+    const logEl      = document.getElementById('log');
+
+    // in-memory cache of requests for rendering
+    const REQUESTS = new Map();
+
+    function log(msg, obj) {
+      const time = new Date().toLocaleTimeString();
+      const line = `[${time}] ${msg} ${obj ? ' → ' + JSON.stringify(obj) : ''}`;
+      const div = document.createElement('div');
+      div.textContent = line;
+      logEl.prepend(div);
+      // keep log reasonable
+      while (logEl.childNodes.length > 200) logEl.removeChild(logEl.lastChild);
+    }
+
+    async function refreshRoster() {
+      try {
+        const res = await fetch('/api/staff', { cache: 'no-store' });
+        const data = await res.json();
+        rosterEl.innerHTML = data.map(s => `
+          <div class="card">
+            <div><b>${s.name}</b> <span class="muted">(${s.dept})</span>
+            — ${s.available ? 'Available' : 'Busy'} — Tasks: ${s.activeTasks}</div>
+            <div class="row" style="margin-top:10px">
+              <button class="btn secondary" onclick="toggleAvail('${s.staffId}', ${!s.available})">
+                ${s.available ? 'Set Unavailable' : 'Set Available'}
+              </button>
+            </div>
+          </div>
+        `).join('');
+      } catch (e) {
+        console.warn('Roster fetch failed', e);
+      }
+    }
+
+    async function toggleAvail(id, val) {
+      const form = new FormData();
+      form.append('available', val ? 'true' : 'false');
+      await fetch(`/api/staff/${id}/available`, { method: 'POST', body: form });
+      await refreshRoster();
+    }
+
+    function renderIncoming() {
+      // newest first
+      const items = Array.from(REQUESTS.values()).sort((a, b) => (b._ts || 0) - (a._ts || 0));
+      incomingEl.innerHTML = items.map(r => {
+        const title = `<b>${r.intent || '—'}</b> — ${escapeHtml(r.text || '')}`
+                      + (r.opsText ? ` <span class="muted">(ops: ${escapeHtml(r.opsText)})</span>` : '');
+        const eta = (r.etaMinutes != null) ? `${r.etaMinutes} min` : '—';
+        const locEta = r.localizedEta ? r.localizedEta : '';
+        const assignee = r.assignee || '—';
+        const rid = r.requestId || '—';
+        const disabled = r.status === 'completed';
+        return `
+          <div class="card">
+            <div>${title}</div>
+            <div class="muted small" style="margin-top:6px">
+              ETA: ${eta} • Assignee: ${assignee}<br/>
+              Localized ETA: ${escapeHtml(locEta)}<br/>
+              RequestId: <span class="mono">${rid}</span>
+            </div>
+            <div class="row" style="margin-top:10px">
+              <button class="btn" onclick="acceptReq('${rid}')" ${disabled ? 'disabled' : ''}>Accept</button>
+              <button class="btn" onclick="completeReq('${rid}')" ${disabled ? 'disabled' : ''}>Complete</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    async function acceptReq(id) {
+      await fetch(`/api/requests/${id}/accept`, { method: 'POST' });
+      log('request.accepted', { requestId: id });
+      // server broadcasts; UI will refresh roster via SSE handler
+    }
+
+    async function completeReq(id) {
+      await fetch(`/api/requests/${id}/complete`, { method: 'POST' });
+      log('request.completed', { requestId: id });
+    }
+
+    async function refreshIncoming() {
+      try {
+        const res = await fetch('/api/requests', { cache: 'no-store' });
+        const data = await res.json();
+        REQUESTS.clear();
+        for (const r of data) {
+          r._ts = Date.now();
+          REQUESTS.set(r.requestId, r);
+        }
+        renderIncoming();
+      } catch (e) {
+        console.warn('Requests fetch failed', e);
+      }
+    }
+
+    function mergeRequestPatch(id, patch) {
+      const curr = REQUESTS.get(id) || { requestId: id };
+      const next = { ...curr, ...patch, _ts: Date.now() };
+      REQUESTS.set(id, next);
+      renderIncoming();
+    }
+
+    // Simple HTML escaper for injected text
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    // SSE: listen to server events (and Kafka echoes if enabled server-side)
+    const es = new EventSource('/events');
+    es.onmessage = (m) => {
+      try {
+        const evt = JSON.parse(m.data);
+        const t = evt.type, p = evt.payload || {};
+        // console.log('event', t, p);
+
+        if (t === 'request.created') {
+          mergeRequestPatch(p.requestId, {
+            text: p.text, intent: p.intent, entities: p.entities,
+            etaMinutes: p.etaMinutes, assignee: p.assignee,
+            localizedEta: p.localizedEta, opsText: p.opsText,
+            status: 'assigned'
+          });
+          log('request.created', { requestId: p.requestId });
+          refreshRoster();
+        }
+        else if (t === 'request.accepted') {
+          mergeRequestPatch(p.requestId, { status: 'accepted' });
+          refreshRoster();
+        }
+        else if (t === 'request.completed') {
+          mergeRequestPatch(p.requestId, { status: 'completed' });
+          refreshRoster();
+        }
+        else if (t === 'staff.updated') {
+          refreshRoster();
+        }
+        else if (t === 'offer.suggested' || t === 'feedback.received' || t === 'feedback.prompt' || t === 'reminder' || t === 'escalation') {
+          log(t, p);
+        }
+        // Kafka echo events (if you turned on Kafka bridge)
+        else if (t === 'kafka.echo') {
+          log('kafka.echo', p);
+        }
+      } catch (e) {
+        console.warn('Bad SSE payload', e);
+      }
+    };
+    es.onerror = () => console.warn('SSE disconnected; browser will retry automatically');
+
+    // initial data
+    document.addEventListener('DOMContentLoaded', () => {
+      refreshIncoming();
+      refreshRoster();
+    });
+  </script>
+</body>
+</html>

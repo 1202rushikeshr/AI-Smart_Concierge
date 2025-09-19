@@ -1,0 +1,47 @@
+import os, re
+from typing import Dict, Any, Tuple
+from .bedrock_client import nlu_intent_entities
+
+USE_BEDROCK = os.getenv("ENABLE_BEDROCK", "false").lower() in ("1","true","yes")
+
+INTENTS = {
+    "housekeeping_request": [
+        r"\b(pillow|pillows|towel|towels|blanket|water)\b",
+        r"\b(almohada|almohadas|toalla|toallas|manta|agua)\b",
+        r"\b(takiya|takiye|tauliya|paani)\b",
+    ],
+    "room_service": [
+        r"\b(room service|burger|sandwich|order food)\b",
+        r"\b(hamburguesa|sándwich|servicio a la habitación)\b"
+    ]
+}
+ITEM_SYNONYMS = {
+    "pillow": ["pillow","pillows","almohada","almohadas","takiya","takiye"],
+    "towel": ["towel","towels","toalla","toallas","tauliya"],
+    "water": ["water","agua","paani"]
+}
+
+def _fallback_parse(text: str, lang: str="en") -> Tuple[str, Dict[str, Any], float]:
+    t = text.lower().strip()
+    for intent, patterns in INTENTS.items():
+        for p in patterns:
+            if re.search(p, t):
+                entities = {}
+                m = re.search(r"\b(\d+)\b", t)
+                if m: entities["quantity"] = int(m.group(1))
+                for canonical, syns in ITEM_SYNONYMS.items():
+                    if any(s in t for s in syns):
+                        entities["item"] = canonical; break
+                if intent == "housekeeping_request" and "item" not in entities:
+                    entities["item"] = "towel"
+                return intent, entities, 0.85
+    return "general_help", {}, 0.5
+
+def parse(text: str, lang: str="en") -> Tuple[str, Dict[str, Any], float]:
+    if USE_BEDROCK:
+        try:
+            return nlu_intent_entities(text)
+        except Exception:
+            return _fallback_parse(text, lang)
+    else:
+        return _fallback_parse(text, lang)
