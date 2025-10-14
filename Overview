@@ -1,0 +1,33 @@
+ Project Overview: AI-Supported Smart Concierge
+
+Goal:
+To build an intelligent hotel concierge system that automates guest request handling, routes tasks in real-time to appropriate departments, and recommends personalized services like spa offers or local activities.
+
+Use-Case Code: 10040
+
+Core Objectives:
+	•	Capture and understand guest requests from a web interface (or future chatbot/voice interface).
+	•	Route requests automatically to the right department (housekeeping, room service, spa, etc.).
+	•	Suggest relevant offers (e.g., spa discounts, restaurant recommendations) using AI personalization.
+	•	Enable real-time updates to staff dashboards for monitoring and fulfillment.
+Layer
+Technology
+Purpose
+Frontend/UI
+HTML, CSS, JavaScript (Replit Web UI)
+Guest and staff pages (guest.html, staff.html) with real-time updates
+Backend API
+Python FastAPI
+Handles guest requests, routes them, and serves dynamic suggestions
+AI Logic
+AWS Titan Embeddings + Pinecone Vector DB
+Generates embeddings for guest intent / preferences and matches offers
+Data Layer
+Pinecone Index (Vector Store)
+Stores guest and offer embeddings for semantic similarity search
+Deployment
+Replit (FastAPI + Uvicorn)
+Hosted and executed as a live demo server on Replit using app.main:app
+Optional Integrations (Planned)
+Kafka, PostgreSQL, MongoDB
+Future scaling for async request routing and persistent storage
