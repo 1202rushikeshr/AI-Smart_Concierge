@@ -1,0 +1,17 @@
+Backend:
+	•	Python FastAPI — main backend framework handling guest requests and responses
+	•	Uvicorn — ASGI server to run the FastAPI app on Replit
+	•	aiofiles — for serving static files (HTML, JS, CSS)
+	•	Pydantic / SQLModel — for defining structured request and response models
+	•	Routes like /guest-request and /offer-suggested handled user interactions
+
+AI / ML and Vector Layer:
+	•	Amazon Titan Embeddings (via AWS Bedrock) — to convert guest text into embeddings
+	•	Pinecone Vector Database — to store and retrieve embeddings for offers and guest requests
+	•	Cosine Similarity Search — used within Pinecone to match guest intent with best-fitting offers
+	•	Example: guest says “I want to relax” → matched with “Spa 20% off” offer
+
+Cloud & Integration Layer:
+	•	AWS SDK (boto3) — to connect with Bedrock for embeddings
+	•	Pinecone SDK (pinecone-client) — to upsert, query, and manage vector data
+	•	Environment Variables (Replit Secrets) — to securely store API keys for Pinecone and AWS
