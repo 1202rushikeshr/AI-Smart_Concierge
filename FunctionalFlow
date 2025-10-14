@@ -1,0 +1,31 @@
+Deployment / DevOps:
+	•	Replit — used as the cloud IDE and hosting platform
+	•	Python 3.10+ runtime
+	•	Launch command:
+
+end-to-end functional flow for your AI Concierge on Replit:
+	1.	Guest submits a request (guest.html)
+	•	User types something like “Book a 5pm massage” or “We need extra towels.”
+	•	Frontend sends POST /guest-request with { text, room, guestId, … }.
+	2.	FastAPI receives and validates
+	•	app.main:app parses the payload (Pydantic model).
+	•	Basic normalization (lowercasing, trimming, simple intent hints).
+	•	Secrets (AWS/Pinecone keys) are read from Replit Secrets.
+	3.	Embed the text (AWS Bedrock → Titan)
+	•	Backend calls Bedrock via boto3 to get an embedding vector for the guest text.
+	•	(If Titan is unavailable, you logged an error and returned a friendly fallback.)
+	4.	Vector search (Pinecone)
+	•	FastAPI queries Pinecone with the guest vector against the offers index.
+	•	Pinecone returns top-k matches with cosine similarity scores (e.g., 0.66).
+	5.	Business rules / post-filtering
+	•	(Optional) You filtered or re-ranked by metadata (e.g., spa vs dining, time window, family-friendly).
+	•	Built a small response object {title, subtitle, code, matchScore, metadata}.
+	6.	Respond to UI
+	•	guest.html shows a lightweight confirmation (“Request received”).
+	•	staff.html (via fetch() to /offer-suggested or a poll/refresh) displays the Suggested Offer card (e.g., “Spa 20% off · Code: SPA20”).
+	7.	Staff action loop
+	•	Staff can accept/ignore the suggestion (future: send status back via /action endpoint).
+	•	You planned to log actions for learning/analytics.
+	8.	(Planned) Persistence & events
+	•	DB (PostgreSQL/MongoDB) to store requests, offers shown, actions taken.
+	•	Kafka to decouple guest intake from staff routing (topics: guest-requests, offers-suggested, staff-actions).
